@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RadioCalico — Lossless Live Radio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="hero">
+    <nav class="navbar">
+      <img class="navbar__logo" src="{{ url_for('static', filename='radiocalico-logo.png') }}" alt="RadioCalico logo">
+      <span class="navbar__title">RadioCalico</span>
+    </nav>
+
+    <div class="hero__content">
+      <h1>Kick back, enjoy the crystal-clear audio.</h1>
+      <p class="hero__tagline">24-bit / 48&nbsp;kHz lossless &middot; ad-free &middot; data-free &middot; subscription-free</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="player-card" aria-label="RadioCalico live player">
+      <audio id="audio" preload="none"></audio>
+
+      <div class="player-card__controls">
+        <button id="play-toggle" class="play-button" type="button" aria-label="Play">
+          <svg id="icon-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z"></path>
+          </svg>
+          <svg id="icon-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" hidden>
+            <path d="M6 5h4v14H6zM14 5h4v14h-4z"></path>
+          </svg>
+        </button>
+
+        <div class="player-card__status">
+          <span id="status-text" class="status-text">Select play to start streaming</span>
+          <span id="live-indicator" class="live-indicator" hidden>● LIVE</span>
+        </div>
+
+        <div class="volume">
+          <label for="volume" class="volume__label">Volume</label>
+          <input id="volume" class="volume__slider" type="range" min="0" max="100" value="80">
+        </div>
+      </div>
+    </section>
+
+    <section class="now-playing" aria-live="polite">
+      <h2>Now Playing</h2>
+      <div class="now-playing__body">
+        <img id="np-cover" class="now-playing__cover" src="{{ url_for('static', filename='radiocalico-logo.png') }}" alt="Album art for the current track" width="96" height="96">
+        <div class="now-playing__track">
+          <p id="np-title" class="now-playing__title">—</p>
+          <p id="np-artist" class="now-playing__artist">—</p>
+          <p id="np-album" class="now-playing__album">—</p>
+          <p id="np-quality" class="now-playing__quality"></p>
+
+          <div class="rating">
+            <button id="rate-up" class="rating__button" type="button" aria-label="Thumbs up" aria-pressed="false" disabled>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91l-.01-.01L23 10z"></path>
+              </svg>
+              <span id="rate-up-count" class="rating__count">0</span>
+            </button>
+            <button id="rate-down" class="rating__button" type="button" aria-label="Thumbs down" aria-pressed="false" disabled>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2zm4 0v12h4V3h-4z"></path>
+              </svg>
+              <span id="rate-down-count" class="rating__count">0</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="recently-played">
+      <h2>Recently Played</h2>
+      <ol id="recently-played__list" class="recently-played__list"></ol>
+    </section>
+
+    <section class="messages">
+      <h2>Recent messages</h2>
+      <ul>
+        {% for m in messages %}
+          <li>{{ m["body"] }} <small>({{ m["created_at"] }})</small></li>
+        {% else %}
+          <li>No messages yet.</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>&copy; 2026 RadioCalico</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+  <script src="{{ url_for('static', filename='player.js') }}"></script>
+</body>
+</html>

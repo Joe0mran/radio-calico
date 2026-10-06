@@ -1,0 +1,6 @@
+app/.venv/
+__pycache__/
+*.pyc
+data/*.db
+*.swp
+.claude/settings.local.json
