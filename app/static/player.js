@@ -74,7 +74,10 @@
   toggleButton.addEventListener("click", function () {
     if (audio.paused) {
       startStream();
-      audio.play();
+      audio.play().catch(function () {
+        setStatus("Select play to start streaming");
+        setPlayingUI(false);
+      });
     } else {
       audio.pause();
     }
