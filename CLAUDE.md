@@ -10,7 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - If `app/.venv` doesn't exist yet, create it and install deps from `app/requirements.txt` (just `flask`) before `npm start` will work.
 - The dev server listens on `0.0.0.0:5000` with `debug=True` (set in `app.py`'s `__main__` block).
 - `DB_PATH` env var overrides the SQLite file location; otherwise it resolves to `<repo>/data/radiocalico.db` relative to `app.py`, and `init_db()` creates the file/tables automatically on import (runs at module load, not just under `__main__`).
-- No test suite exists in this repo.
+- Backend tests: `cd app && .venv/bin/python -m pytest` (needs `pytest` from `app/requirements-dev.txt`, installed separately from the runtime `requirements.txt`).
+- Frontend tests: `cd app && npx jest` (needs `npm install` for the `jest` devDependency in `app/package.json`; `node_modules/` is gitignored).
 
 ## Architecture
 
@@ -24,9 +25,14 @@ Rating design points that aren't obvious from a quick skim:
 - Listener identity is a random UUID (`rc_client_id`) set as a 2-year cookie on first visit, not an account system. It's set by whichever route responds first (`with_client_cookie` only sets it if absent).
 - A `(track_id, client_id)` UNIQUE constraint plus `INSERT ... ON CONFLICT DO UPDATE` means one listener can only ever hold one vote per track — flipping up→down updates the existing row rather than adding a second one.
 
-**Frontend is entirely static JS/CSS, no build step.** `templates/index.html` + `static/player.js` + `static/style.css` are served as-is by Flask/Jinja. Key things `player.js` does that live outside this codebase's control:
+**Frontend is entirely static JS/CSS, no build step.** `templates/index.html` + `static/player.js` + `static/rating.js` + `static/style.css` are served as-is by Flask/Jinja (`index.html` loads `rating.js` before `player.js`). `rating.js` holds the rating feature's pure decision logic (no DOM/fetch); `player.js` does everything else, including all DOM wiring and `fetch` calls — see the Testing section below for why that split exists. Key things `player.js` does that live outside this codebase's control:
 - Streams live audio via `hls.js` (CDN-loaded) from a CloudFront HLS URL hardcoded at the top of `player.js` (same URL as `stream_URL.txt` at the repo root — keep them in sync if the stream endpoint ever changes).
 - Polls a separate CloudFront JSON endpoint (`metadatav2.json`) every 15s for now-playing/recently-played info and a `cover.jpg` for album art. These are external services this app doesn't own; ratings are only fetched/submitted against the local `/api/ratings` API using the artist/title from that polled metadata.
 - Rating UI state (up/down counts, which button is "pressed") is re-fetched from `/api/ratings` every time the polled track changes, not pushed from the server.
 
 `RadioCalico_Style_Guide.txt` and the `RadioCalico*.png` / `RadioCalicoStyle.zip` files at the repo root are brand/design references for the frontend, not code.
+
+## Testing
+
+- Backend (`app/tests/`): pytest against `app.py` directly. `app/tests/conftest.py` sets `DB_PATH` to a tmp file *before* `app.py` is ever imported — `init_db()` runs at module import time, so importing without this first would create/touch the real `data/radiocalico.db`. The `client` fixture then points `DB_PATH` at a fresh per-test tmp file and re-runs `init_db()`, giving each test an isolated SQLite file. `test_ratings_logic.py` covers `make_track_id`/`get_rating_counts`/`get_user_rating` against an in-memory DB; `test_app_routes.py` covers the `/api/ratings` routes end-to-end via Flask's test client.
+- Frontend (`app/tests/js/`): the rating feature's pure decision logic (query-string building, the "should this vote submit" guard, deriving button/count UI state from `{up, down, user_rating}`, track-change detection, quality/album label formatting) was pulled out of the `player.js` IIFE into `app/static/rating.js`, a small UMD module (`module.exports` in Node, `window.RatingLogic` in the browser). `player.js` still owns all DOM wiring and `fetch` calls and consumes `RatingLogic` as a global — `templates/index.html` loads `rating.js` before `player.js`. Jest tests `rating.js` directly via `require`; `player.js` itself stays untested since it's just DOM/fetch orchestration around the extracted logic.

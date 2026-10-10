@@ -1,4 +1,5 @@
 (function () {
+  var RatingLogic = window.RatingLogic;
   var STREAM_URL = "https://d3d4yli4hf5bmh.cloudfront.net/hls/live.m3u8";
   var METADATA_URL = "https://d3d4yli4hf5bmh.cloudfront.net/metadatav2.json";
   var COVER_URL = "https://d3d4yli4hf5bmh.cloudfront.net/cover.jpg";
@@ -123,18 +124,18 @@
   var currentUserRating = null;
 
   function setRatingUI(counts, userRating) {
-    rateUpCount.textContent = counts.up;
-    rateDownCount.textContent = counts.down;
-    currentUserRating = userRating || null;
-    rateUpButton.setAttribute("aria-pressed", userRating === "up" ? "true" : "false");
-    rateDownButton.setAttribute("aria-pressed", userRating === "down" ? "true" : "false");
+    var ui = RatingLogic.deriveRatingUI(counts, userRating);
+    rateUpCount.textContent = ui.up;
+    rateDownCount.textContent = ui.down;
+    currentUserRating = ui.userRating;
+    rateUpButton.setAttribute("aria-pressed", ui.upPressed ? "true" : "false");
+    rateDownButton.setAttribute("aria-pressed", ui.downPressed ? "true" : "false");
     rateUpButton.disabled = false;
     rateDownButton.disabled = false;
   }
 
   function fetchRatings(artist, title) {
-    var params = new URLSearchParams({ artist: artist, title: title });
-    fetch("/api/ratings?" + params.toString())
+    fetch("/api/ratings?" + RatingLogic.makeRatingQuery(artist, title))
       .then(function (response) {
         if (!response.ok) throw new Error("ratings request failed");
         return response.json();
@@ -149,7 +150,7 @@
   }
 
   function submitRating(rating) {
-    if (!currentTitle || rating === currentUserRating) return;
+    if (!RatingLogic.shouldSubmitRating(currentTitle, rating, currentUserRating)) return;
     var previousRating = currentUserRating;
     rateUpButton.disabled = true;
     rateDownButton.disabled = true;
@@ -157,7 +158,7 @@
     fetch("/api/ratings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ artist: currentArtist, title: currentTitle, rating: rating }),
+      body: JSON.stringify(RatingLogic.buildRatingPayload(currentArtist, currentTitle, rating)),
     })
       .then(function (response) {
         if (!response.ok) throw new Error("rating request failed");
@@ -192,9 +193,9 @@
       .then(function (data) {
         npTitle.textContent = data.title || "—";
         npArtist.textContent = data.artist || "—";
-        npAlbum.textContent = [data.album, data.date].filter(Boolean).join(" · ");
+        npAlbum.textContent = RatingLogic.formatAlbumLine(data.album, data.date);
 
-        var trackKey = (data.artist || "") + "|" + (data.title || "");
+        var trackKey = RatingLogic.getTrackKey(data.artist, data.title);
         if (trackKey !== currentTrackKey) {
           currentTrackKey = trackKey;
           currentArtist = data.artist || "";
@@ -203,12 +204,7 @@
           fetchRatings(currentArtist, currentTitle);
         }
 
-        if (data.bit_depth && data.sample_rate) {
-          var khz = (Number(data.sample_rate) / 1000).toFixed(1).replace(/\.0$/, "");
-          npQuality.textContent = data.bit_depth + "-bit / " + khz + " kHz";
-        } else {
-          npQuality.textContent = "";
-        }
+        npQuality.textContent = RatingLogic.formatQualityLabel(data.bit_depth, data.sample_rate);
 
         recentList.innerHTML = "";
         for (var i = 1; i <= 5; i++) {

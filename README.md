@@ -27,7 +27,23 @@ The SQLite database is created automatically on first run at
 `data/radiocalico.db` (relative to the repo root). Override the location
 with the `DB_PATH` environment variable.
 
-No test suite exists yet.
+## Testing
+
+Backend (pytest, needs `app/requirements-dev.txt`):
+
+```bash
+cd app
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+Frontend (Jest, needs `npm install` for the `jest` devDependency):
+
+```bash
+cd app
+npm install
+npx jest
+```
 
 ## How it works
 
@@ -50,18 +66,35 @@ every 15 seconds for now-playing info and cover art. Those are external
 services this app doesn't own — only ratings are served locally, keyed off
 the artist/title from that polled metadata.
 
+The rating feature's logic is split across two files: `static/rating.js`
+holds pure decision logic (building the ratings query string, the
+submit-vote guard, deriving button/count UI state, track-change detection,
+quality/album label formatting) with no DOM or `fetch` calls, so it can be
+unit tested directly; `static/player.js` owns all DOM wiring and `fetch`
+calls and consumes `rating.js` as the `window.RatingLogic` global.
+`templates/index.html` loads `rating.js` before `player.js`.
+
 ## Project layout
 
 ```
 app/
   app.py              # entire backend: page render + ratings API
   requirements.txt
-  package.json        # npm wrapper around the Flask entry point
+  requirements-dev.txt # adds pytest
+  package.json        # npm wrapper around the Flask entry point; jest devDependency
+  jest.config.js
   static/
-    player.js          # HLS playback, metadata polling, rating UI
+    player.js          # HLS playback, metadata polling, rating UI (DOM/fetch wiring only)
+    rating.js          # pure rating-decision logic, shared with player.js and Jest
     style.css
   templates/
     index.html
+  tests/
+    conftest.py          # pytest fixtures (isolated tmp SQLite per test)
+    test_ratings_logic.py
+    test_app_routes.py
+    js/
+      rating.test.js
 data/
   radiocalico.db      # created on first run
 stream_URL.txt        # HLS stream URL (keep in sync with player.js)
