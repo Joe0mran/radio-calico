@@ -1,4 +1,6 @@
 app/.venv/
+app/node_modules/
+app/.pytest_cache/
 __pycache__/
 *.pyc
 data/*.db
