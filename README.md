@@ -88,7 +88,7 @@ npx jest
   A listener is identified by a random UUID stored in a 2-year `rc_client_id`
   cookie, not an account system, and can hold at most one vote per track —
   flipping up/down updates the existing vote rather than adding a new one.
-- `GET /healthz` is a liveness check.
+- `GET /healthz` is a liveness check. The Docker images run it as a `HEALTHCHECK`, so `docker compose ps` shows `healthy`.
 
 Track identity is derived rather than stored as a foreign key: artist and
 title are lowercased and joined (`artist::title`) into the `ratings.track_id`

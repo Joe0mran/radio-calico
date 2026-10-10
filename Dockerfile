@@ -11,6 +11,10 @@ COPY app/ .
 ENV PYTHONUNBUFFERED=1
 EXPOSE 5000
 
+# Liveness probe against /healthz. slim has no curl, so use the stdlib.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/healthz', timeout=3)"]
+
 # Dev: adds pytest + Node/Jest so both test suites can run inside the
 # container, and runs the Flask debug/reload server. Pair with a bind
 # mount of ./app over /app for live reload.
