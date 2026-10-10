@@ -27,7 +27,41 @@ The SQLite database is created automatically on first run at
 `data/radiocalico.db` (relative to the repo root). Override the location
 with the `DB_PATH` environment variable.
 
+## Docker
+
+The `Dockerfile` at the repo root is a multi-stage build with a `dev` and a
+`prod` target, orchestrated by `docker-compose.yml`. Run everything from the
+repo root (not `app/`) and `data/` persists across restarts via a bind mount.
+
+```bash
+docker compose up dev    # http://localhost:5000, Flask debug/reload server
+```
+
+```bash
+docker compose up --build prod   # http://localhost:8000, served by Gunicorn
+```
+
+- **dev**: bind-mounts `./app` into the container for live reload, and bakes
+  in Node/npm so both test suites can run inside it without installing
+  anything locally:
+  ```bash
+  docker compose run --rm dev python -m pytest
+  docker compose run --rm dev npx jest
+  ```
+- **prod**: an immutable image — no Node, no debug mode, no bind-mounted
+  source — running `gunicorn app:app`.
+
+Without compose, the equivalent plain Docker commands are:
+
+```bash
+docker build --target prod -t radiocalico:prod .
+docker run -p 8000:5000 -v "$(pwd)/data:/data" radiocalico:prod
+```
+
 ## Testing
+
+The same pytest/Jest commands below also work unchanged inside the `dev`
+Docker image (see above) if you'd rather not install Python/Node locally.
 
 Backend (pytest, needs `app/requirements-dev.txt`):
 
@@ -54,7 +88,7 @@ npx jest
   A listener is identified by a random UUID stored in a 2-year `rc_client_id`
   cookie, not an account system, and can hold at most one vote per track —
   flipping up/down updates the existing vote rather than adding a new one.
-- `GET /healthz` is a liveness check.
+- `GET /healthz` is a liveness check. The Docker images run it as a `HEALTHCHECK`, so `docker compose ps` shows `healthy`.
 
 Track identity is derived rather than stored as a foreign key: artist and
 title are lowercased and joined (`artist::title`) into the `ratings.track_id`
@@ -77,6 +111,9 @@ calls and consumes `rating.js` as the `window.RatingLogic` global.
 ## Project layout
 
 ```
+Dockerfile              # multi-stage build: base -> dev, base -> prod
+docker-compose.yml       # dev (bind-mount + Node/Jest) and prod (Gunicorn) services
+.dockerignore
 app/
   app.py              # entire backend: page render + ratings API
   requirements.txt
