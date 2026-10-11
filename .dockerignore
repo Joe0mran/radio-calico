@@ -1,0 +1,14 @@
+app/.venv/
+app/node_modules/
+app/.pytest_cache/
+**/__pycache__/
+**/*.pyc
+data/*.db
+.git/
+.claude/
+*.swp
+RadioCalico_Style_Guide.txt
+RadioCalico*.png
+RadioCalicoStyle.zip
+README.md
+CLAUDE.md
