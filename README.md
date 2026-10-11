@@ -58,25 +58,42 @@ docker build --target prod -t radiocalico:prod .
 docker run -p 8000:5000 -v "$(pwd)/data:/data" radiocalico:prod
 ```
 
-## Testing
-
-The same pytest/Jest commands below also work unchanged inside the `dev`
-Docker image (see above) if you'd rather not install Python/Node locally.
-
-Backend (pytest, needs `app/requirements-dev.txt`):
+Other useful Docker commands:
 
 ```bash
-cd app
-.venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest
+docker compose ps              # container status, including the HEALTHCHECK state ("healthy")
+docker compose logs -f dev     # tail a running service's logs
+docker compose down            # stop and remove containers + network (data/ is untouched)
+docker build --no-cache --target prod -t radiocalico:prod .   # rebuild from scratch, skipping layer cache
 ```
 
-Frontend (Jest, needs `npm install` for the `jest` devDependency):
+## Testing
+
+The commands below also work unchanged inside the `dev` Docker image (see
+Docker section above) if you'd rather not install Python/Node locally —
+just run them as `docker compose run --rm dev <command>` instead of `cd app && <command>`.
+
+### Backend (pytest)
 
 ```bash
 cd app
-npm install
-npx jest
+.venv/bin/pip install -r requirements-dev.txt        # one-time setup
+.venv/bin/python -m pytest                            # run everything (19 tests)
+.venv/bin/python -m pytest -v                         # verbose, one line per test
+.venv/bin/python -m pytest tests/test_app_routes.py   # just one file
+.venv/bin/python -m pytest -k flip                    # only tests whose name matches
+```
+
+### Frontend (Jest)
+
+```bash
+cd app
+npm install                        # one-time setup
+npx jest                           # run everything (16 tests)
+npx jest rating.test.js            # just one file
+npx jest -t "formatQualityLabel"   # only tests whose name matches
+npx jest --watch                   # re-run on file change
+npx jest --coverage                # with a coverage summary
 ```
 
 ## How it works
