@@ -7,8 +7,8 @@ listeners thumbs-up/down the current track.
 ## Stack
 
 - **Backend:** Python + Flask
-- **Database:** SQLite (plain file at `data/radiocalico.db`)
-- **Frontend:** static JS/CSS, no build step (`hls.js` loaded from a CDN for HLS playback)
+- **Database:** SQLite (plain file at `data/radiocalico.db`) for bare-metal/dev; **PostgreSQL** in the Docker production stack (see Docker section)
+- **Frontend:** static JS/CSS, no build step (`hls.js` loaded from a CDN for HLS playback); served by **nginx** as a reverse proxy in the Docker production stack
 
 ## Getting started
 
@@ -29,42 +29,71 @@ with the `DB_PATH` environment variable.
 
 ## Docker
 
-The `Dockerfile` at the repo root is a multi-stage build with a `dev` and a
-`prod` target, orchestrated by `docker-compose.yml`. Run everything from the
-repo root (not `app/`) and `data/` persists across restarts via a bind mount.
+The `Dockerfile` at the repo root is a multi-stage build with `dev`, `prod`,
+and `nginx` targets, orchestrated by `docker-compose.yml`. Run everything
+from the repo root (not `app/`).
+
+A `Makefile` wraps the common commands below — `make help` lists them:
 
 ```bash
-docker compose up dev    # http://localhost:5000, Flask debug/reload server
+make dev    # same as `docker compose up --build dev`
+make prod   # same as `docker compose up -d --build nginx`
+make test   # same as the two `docker compose run --rm dev ...` test commands below
+make build  # build dev, prod, and nginx without starting anything
+make down   # docker compose down
+make clean  # docker compose down -v (also wipes Postgres data + dev's node_modules volume)
 ```
+
+The rest of this section is the plain `docker compose`/`docker build`
+equivalents, for when you want more control than the Makefile gives you.
 
 ```bash
-docker compose up --build prod   # http://localhost:8000, served by Gunicorn
+docker compose up dev    # http://localhost:5000, Flask debug/reload server, SQLite
 ```
 
-- **dev**: bind-mounts `./app` into the container for live reload, and bakes
-  in Node/npm so both test suites can run inside it without installing
-  anything locally:
+- **dev**: bind-mounts `./app` into the container for live reload, bakes in
+  Node/npm so both test suites can run inside it, and uses SQLite via a
+  bind-mounted `./data` — same database file as bare-metal dev.
   ```bash
   docker compose run --rm dev python -m pytest
   docker compose run --rm dev npx jest
   ```
-- **prod**: an immutable image — no Node, no debug mode, no bind-mounted
-  source — running `gunicorn app:app`.
 
-Without compose, the equivalent plain Docker commands are:
+Production is three services instead of one: `postgres` (the database),
+`prod` (the Flask app under Gunicorn, talking to Postgres), and `nginx` (a
+reverse proxy in front of `prod`, the only one with a published port).
+`nginx` depends on `prod`, which depends on `postgres`, so starting `nginx`
+brings up the whole stack:
+
+```bash
+docker compose up -d --build nginx   # http://localhost:8000, the full prod stack
+```
+
+```bash
+docker compose ps     # all three should show "healthy" once ready
+```
+
+Postgres data persists in a named volume (`pg_data`) across restarts;
+`docker compose down` leaves it alone, `docker compose down -v` deletes it.
+Credentials are the `POSTGRES_*`/`DATABASE_URL` values in `docker-compose.yml`
+— change them (e.g. via a `.env` file) before deploying this anywhere real.
+
+Without compose, the equivalent plain Docker commands for the app image are:
 
 ```bash
 docker build --target prod -t radiocalico:prod .
-docker run -p 8000:5000 -v "$(pwd)/data:/data" radiocalico:prod
+docker run -p 8000:5000 -e DATABASE_URL=postgresql://... radiocalico:prod
 ```
 
 Other useful Docker commands:
 
 ```bash
-docker compose ps              # container status, including the HEALTHCHECK state ("healthy")
-docker compose logs -f dev     # tail a running service's logs
-docker compose down            # stop and remove containers + network (data/ is untouched)
-docker build --no-cache --target prod -t radiocalico:prod .   # rebuild from scratch, skipping layer cache
+docker compose ps                 # container status, including the HEALTHCHECK state ("healthy")
+docker compose logs -f prod       # tail a running service's logs (or nginx / postgres / dev)
+docker compose down               # stop and remove containers + network (named volumes untouched)
+docker compose down -v            # also remove volumes (wipes Postgres data and dev's node_modules volume)
+docker compose exec postgres psql -U radiocalico -d radiocalico   # inspect the prod database directly
+docker build --no-cache --target prod -t radiocalico:prod .       # rebuild from scratch, skipping layer cache
 ```
 
 ## Testing
@@ -111,6 +140,12 @@ Track identity is derived rather than stored as a foreign key: artist and
 title are lowercased and joined (`artist::title`) into the `ratings.track_id`
 column, so there's no separate `tracks` table.
 
+The same `app.py` runs against either database: SQLite by default, or
+PostgreSQL if a `DATABASE_URL` env var is set (only the Docker prod stack
+sets it). A small adapter (`_PGConnection` in `app.py`) makes a psycopg2
+connection look like a `sqlite3.Connection` — same `.execute()`/`.commit()`
+calls, `?` placeholders translated to `%s` — so every query is written once.
+
 The frontend (`static/player.js`) streams live audio from a CloudFront HLS
 URL (see `stream_URL.txt`) and polls a separate CloudFront JSON endpoint
 every 15 seconds for now-playing info and cover art. Those are external
@@ -128,13 +163,17 @@ calls and consumes `rating.js` as the `window.RatingLogic` global.
 ## Project layout
 
 ```
-Dockerfile              # multi-stage build: base -> dev, base -> prod
-docker-compose.yml       # dev (bind-mount + Node/Jest) and prod (Gunicorn) services
+Dockerfile              # multi-stage build: base -> dev, base -> nginx, base -> prod
+docker-compose.yml       # dev (SQLite), postgres + prod (Gunicorn) + nginx (prod stack)
+Makefile                # make dev / prod / test / build / down / clean
 .dockerignore
+nginx/
+  default.conf          # reverse proxy config: everything -> prod:5000
 app/
-  app.py              # entire backend: page render + ratings API
+  app.py              # entire backend: page render + ratings API (SQLite or Postgres)
   requirements.txt
-  requirements-dev.txt # adds pytest
+  requirements-dev.txt  # adds pytest
+  requirements-prod.txt # adds gunicorn + psycopg2-binary
   package.json        # npm wrapper around the Flask entry point; jest devDependency
   jest.config.js
   static/

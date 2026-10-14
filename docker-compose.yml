@@ -12,16 +12,40 @@ services:
     environment:
       - DB_PATH=/data/radiocalico.db
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=radiocalico
+      - POSTGRES_PASSWORD=radiocalico
+      - POSTGRES_DB=radiocalico
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radiocalico -d radiocalico"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   prod:
     build:
       context: .
       target: prod
-    volumes:
-      - ./data:/data
-    ports:
-      - "8000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      - DB_PATH=/data/radiocalico.db
+      - DATABASE_URL=postgresql://radiocalico:radiocalico@postgres:5432/radiocalico
+
+  nginx:
+    build:
+      context: .
+      target: nginx
+    depends_on:
+      prod:
+        condition: service_healthy
+    ports:
+      - "8000:80"
 
 volumes:
   app_node_modules:
+  pg_data:
