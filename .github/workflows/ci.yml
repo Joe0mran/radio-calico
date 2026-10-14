@@ -21,6 +21,40 @@ jobs:
         working-directory: app
         run: python -m pytest -v
 
+  postgres-tests:
+    name: Backend tests (pytest, Postgres)
+    runs-on: ubuntu-latest
+    services:
+      # Throwaway Postgres, fixed non-secret test-only credentials -- mirrors
+      # the postgres-test service in docker-compose.yml (used by `make
+      # test-postgres`), kept entirely separate from any real database.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: radiocalico_test
+          POSTGRES_PASSWORD: radiocalico_test
+          POSTGRES_DB: radiocalico_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U radiocalico_test -d radiocalico_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: app
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run pytest against Postgres
+        working-directory: app
+        env:
+          DATABASE_URL: postgresql://radiocalico_test:radiocalico_test@localhost:5432/radiocalico_test
+        run: python -m pytest tests/test_postgres_integration.py -v
+
   frontend-tests:
     name: Frontend tests (Jest)
     runs-on: ubuntu-latest
