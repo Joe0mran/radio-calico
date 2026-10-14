@@ -40,6 +40,7 @@ make dev            # same as `docker compose up --build dev`
 make prod           # same as `docker compose up -d --build nginx`
 make test            # same as the two `docker compose run --rm dev ...` test commands below
 make test-postgres   # run the Postgres-backed test suite against a throwaway Postgres (see Testing)
+make security        # run `npm audit` against the frontend's npm dependencies (see Testing)
 make build          # build dev, prod, and nginx without starting anything
 make down           # docker compose down
 make clean          # docker compose down -v (also wipes Postgres data + dev's node_modules volume)
@@ -167,6 +168,23 @@ npx jest --watch                   # re-run on file change
 npx jest --coverage                # with a coverage summary
 ```
 
+### Security scanning (npm audit)
+
+```bash
+cd app
+npm install     # one-time setup
+npm audit       # same as `npm run audit`
+```
+
+```bash
+make security   # same as `docker compose run --rm dev npm audit`
+```
+
+This checks `app/package-lock.json`'s npm dependency tree against the npm
+advisory database. It only covers the frontend's npm packages (currently
+just `jest` and its transitive dependencies) — there's no equivalent Python
+dependency scan for `requirements*.txt` yet.
+
 ## How it works
 
 - `GET /` renders the player page (`templates/index.html`).
@@ -208,7 +226,7 @@ calls and consumes `rating.js` as the `window.RatingLogic` global.
 Dockerfile              # multi-stage build: base -> dev, base -> nginx, base -> prod
 docker-compose.yml       # dev (SQLite); postgres + prod (Gunicorn) + nginx (prod stack);
                          # postgres-test + test-postgres (throwaway, "test" profile)
-Makefile                # make dev / prod / test / test-postgres / build / down / clean
+Makefile                # make dev / prod / test / test-postgres / security / build / down / clean
 .env.example             # copy to .env for your own Postgres password (gitignored);
                          # the Makefile generates a random one automatically otherwise
 .dockerignore

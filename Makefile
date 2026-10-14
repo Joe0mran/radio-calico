@@ -1,4 +1,4 @@
-.PHONY: help dev prod test test-backend test-frontend test-postgres build down clean
+.PHONY: help dev prod test test-backend test-frontend test-postgres security build down clean
 
 help:
 	@echo "make dev            - start the dev server (http://localhost:5000, live reload, Ctrl+C to stop)"
@@ -7,6 +7,7 @@ help:
 	@echo "make test-backend   - run the pytest suite inside the dev image (SQLite)"
 	@echo "make test-frontend  - run the Jest suite inside the dev image"
 	@echo "make test-postgres  - run the Postgres-backed pytest suite against a throwaway Postgres"
+	@echo "make security       - run npm audit against the frontend's npm dependencies inside the dev image"
 	@echo "make build          - build the dev, prod, and nginx images without starting anything"
 	@echo "make down           - stop whichever services are running"
 	@echo "make clean          - stop everything and remove volumes (wipes Postgres data + dev's node_modules)"
@@ -40,6 +41,12 @@ test-postgres: .env
 	status=$$?; \
 	docker compose --profile test stop postgres-test >/dev/null; \
 	exit $$status
+
+# npm audit reads app/package-lock.json, so this needs node_modules installed
+# (the dev image's `npm ci`) rather than the prod/nginx images, which have no
+# Node in them at all.
+security: .env
+	docker compose run --rm dev npm audit
 
 build: .env
 	docker compose build dev prod nginx
