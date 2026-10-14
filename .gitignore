@@ -2,6 +2,7 @@ app/.venv/
 app/node_modules/
 app/.pytest_cache/
 app/coverage/
+.env
 __pycache__/
 *.pyc
 data/*.db

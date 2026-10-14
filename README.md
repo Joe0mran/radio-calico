@@ -36,13 +36,21 @@ from the repo root (not `app/`).
 A `Makefile` wraps the common commands below — `make help` lists them:
 
 ```bash
-make dev    # same as `docker compose up --build dev`
-make prod   # same as `docker compose up -d --build nginx`
-make test   # same as the two `docker compose run --rm dev ...` test commands below
-make build  # build dev, prod, and nginx without starting anything
-make down   # docker compose down
-make clean  # docker compose down -v (also wipes Postgres data + dev's node_modules volume)
+make dev            # same as `docker compose up --build dev`
+make prod           # same as `docker compose up -d --build nginx`
+make test            # same as the two `docker compose run --rm dev ...` test commands below
+make test-postgres   # run the Postgres-backed test suite against a throwaway Postgres (see Testing)
+make build          # build dev, prod, and nginx without starting anything
+make down           # docker compose down
+make clean          # docker compose down -v (also wipes Postgres data + dev's node_modules volume)
 ```
+
+Every target above needs `POSTGRES_PASSWORD` (`docker-compose.yml` interpolates
+the whole file for any compose command, not just the services that use
+Postgres) — so every Makefile target depends on a local `.env` file and
+**generates one with a random password automatically if it doesn't exist**.
+You don't need to do anything for this to work; see "Credentials" below if
+you want to set your own instead.
 
 The rest of this section is the plain `docker compose`/`docker build`
 equivalents, for when you want more control than the Makefile gives you.
@@ -75,8 +83,26 @@ docker compose ps     # all three should show "healthy" once ready
 
 Postgres data persists in a named volume (`pg_data`) across restarts;
 `docker compose down` leaves it alone, `docker compose down -v` deletes it.
-Credentials are the `POSTGRES_*`/`DATABASE_URL` values in `docker-compose.yml`
-— change them (e.g. via a `.env` file) before deploying this anywhere real.
+
+**Credentials:** `docker-compose.yml` requires `POSTGRES_PASSWORD` (no
+insecure default is committed) and reads it from a `.env` file at the repo
+root, which **every Makefile target generates automatically with a random
+password if it doesn't already exist** — there's nothing to set up by
+default. To use your own instead, `cp .env.example .env` and edit it before
+running `make prod`; `.env` is gitignored, so real credentials are never
+committed. Postgres only reads `POSTGRES_PASSWORD` the *first* time its data
+directory is initialized — if you change the password in `.env` after
+`pg_data` already exists, Postgres will keep using the old one and `prod`
+will fail to authenticate. Run `make clean` (wipes `pg_data`) or revert to
+the old password to fix that.
+
+**This "prod" stack is a reference production *topology* for this
+exercise** (nginx → gunicorn → Postgres, each with a healthcheck), not a
+hardened deployment. There's no TLS, no secrets manager, no backup strategy
+for `pg_data`, and no migration tool (schema changes are a hand-written
+`CREATE TABLE IF NOT EXISTS`, see `init_db()` in `app.py`). Treat `make
+prod` as "a realistic local/staging stack to develop and test against,"
+not as something to point real users at without further hardening.
 
 Without compose, the equivalent plain Docker commands for the app image are:
 
@@ -92,7 +118,7 @@ docker compose ps                 # container status, including the HEALTHCHECK 
 docker compose logs -f prod       # tail a running service's logs (or nginx / postgres / dev)
 docker compose down               # stop and remove containers + network (named volumes untouched)
 docker compose down -v            # also remove volumes (wipes Postgres data and dev's node_modules volume)
-docker compose exec postgres psql -U radiocalico -d radiocalico   # inspect the prod database directly
+docker compose exec postgres psql -U "$(grep ^POSTGRES_USER .env | cut -d= -f2)" -d "$(grep ^POSTGRES_DB .env | cut -d= -f2)"   # inspect the prod database directly
 docker build --no-cache --target prod -t radiocalico:prod .       # rebuild from scratch, skipping layer cache
 ```
 
@@ -107,11 +133,27 @@ just run them as `docker compose run --rm dev <command>` instead of `cd app && <
 ```bash
 cd app
 .venv/bin/pip install -r requirements-dev.txt        # one-time setup
-.venv/bin/python -m pytest                            # run everything (19 tests)
+.venv/bin/python -m pytest                            # run everything (25 tests, 6 skipped)
 .venv/bin/python -m pytest -v                         # verbose, one line per test
 .venv/bin/python -m pytest tests/test_app_routes.py   # just one file
 .venv/bin/python -m pytest -k flip                    # only tests whose name matches
 ```
+
+That run skips 6 tests in `tests/test_postgres_integration.py` — they need
+a real Postgres (`DATABASE_URL` set) and don't run bare-metal. Run them via:
+
+```bash
+make test-postgres   # same as `docker compose --profile test run --rm test-postgres`
+```
+
+This brings up a throwaway, non-persistent Postgres (fixed test-only
+credentials, `tmpfs` storage, no named volume — completely separate from
+the real `postgres`/`pg_data` the prod stack uses), runs the Postgres
+route tests against it, and tears the throwaway database back down,
+preserving pytest's exit code. `tests/test_pg_adapter.py` additionally
+unit-tests the `?`→`%s`/`%`-escaping logic in `_PGConnection` directly
+against a fake connection — no database needed, so those always run as
+part of the normal (SQLite) test suite above.
 
 ### Frontend (Jest)
 
@@ -164,15 +206,18 @@ calls and consumes `rating.js` as the `window.RatingLogic` global.
 
 ```
 Dockerfile              # multi-stage build: base -> dev, base -> nginx, base -> prod
-docker-compose.yml       # dev (SQLite), postgres + prod (Gunicorn) + nginx (prod stack)
-Makefile                # make dev / prod / test / build / down / clean
+docker-compose.yml       # dev (SQLite); postgres + prod (Gunicorn) + nginx (prod stack);
+                         # postgres-test + test-postgres (throwaway, "test" profile)
+Makefile                # make dev / prod / test / test-postgres / build / down / clean
+.env.example             # copy to .env for your own Postgres password (gitignored);
+                         # the Makefile generates a random one automatically otherwise
 .dockerignore
 nginx/
   default.conf          # reverse proxy config: everything -> prod:5000
 app/
   app.py              # entire backend: page render + ratings API (SQLite or Postgres)
   requirements.txt
-  requirements-dev.txt  # adds pytest
+  requirements-dev.txt  # adds pytest + psycopg2-binary (for test-postgres)
   requirements-prod.txt # adds gunicorn + psycopg2-binary
   package.json        # npm wrapper around the Flask entry point; jest devDependency
   jest.config.js
@@ -183,9 +228,11 @@ app/
   templates/
     index.html
   tests/
-    conftest.py          # pytest fixtures (isolated tmp SQLite per test)
+    conftest.py              # pytest fixtures (isolated tmp SQLite per test)
     test_ratings_logic.py
     test_app_routes.py
+    test_pg_adapter.py        # _PGConnection unit tests, no database needed
+    test_postgres_integration.py  # real-Postgres route tests, needs `make test-postgres`
     js/
       rating.test.js
 data/

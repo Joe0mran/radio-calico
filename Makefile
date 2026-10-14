@@ -1,34 +1,51 @@
-.PHONY: help dev prod test test-backend test-frontend build down clean
+.PHONY: help dev prod test test-backend test-frontend test-postgres build down clean
 
 help:
 	@echo "make dev            - start the dev server (http://localhost:5000, live reload, Ctrl+C to stop)"
 	@echo "make prod           - start the full prod stack in the background (http://localhost:8000: nginx -> gunicorn -> postgres)"
-	@echo "make test           - run both test suites inside the dev image"
-	@echo "make test-backend   - run the pytest suite inside the dev image"
+	@echo "make test           - run both SQLite-backed test suites inside the dev image"
+	@echo "make test-backend   - run the pytest suite inside the dev image (SQLite)"
 	@echo "make test-frontend  - run the Jest suite inside the dev image"
+	@echo "make test-postgres  - run the Postgres-backed pytest suite against a throwaway Postgres"
 	@echo "make build          - build the dev, prod, and nginx images without starting anything"
 	@echo "make down           - stop whichever services are running"
 	@echo "make clean          - stop everything and remove volumes (wipes Postgres data + dev's node_modules)"
 
-dev:
+# docker-compose.yml requires POSTGRES_PASSWORD (no insecure default baked
+# in) -- every target below invokes `docker compose`, which interpolates
+# the *entire* file up front regardless of which service you're targeting,
+# so a missing .env fails every target, not just the Postgres ones. If
+# .env doesn't exist yet, generate one with a random password rather than
+# making first-time setup a hard failure.
+.env:
+	@echo "No .env found -- generating one with a random POSTGRES_PASSWORD (see .env.example)."
+	@printf 'POSTGRES_USER=radiocalico\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=radiocalico\n' "$$(python3 -c 'import secrets; print(secrets.token_hex(16))')" > .env
+
+dev: .env
 	docker compose up --build dev
 
-prod:
+prod: .env
 	docker compose up -d --build nginx
 
 test: test-backend test-frontend
 
-test-backend:
+test-backend: .env
 	docker compose run --rm dev python -m pytest
 
-test-frontend:
+test-frontend: .env
 	docker compose run --rm dev npx jest
 
-build:
+test-postgres: .env
+	docker compose --profile test run --rm test-postgres; \
+	status=$$?; \
+	docker compose --profile test stop postgres-test >/dev/null; \
+	exit $$status
+
+build: .env
 	docker compose build dev prod nginx
 
-down:
+down: .env
 	docker compose down
 
-clean:
+clean: .env
 	docker compose down -v

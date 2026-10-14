@@ -23,14 +23,20 @@ app = Flask(__name__)
 class _PGConnection:
     """Adapts a psycopg2 connection to sqlite3.Connection's surface
     (.execute() returning a cursor, "?" placeholders) so every query below
-    is written once and runs unchanged against either backend."""
+    is written once and runs unchanged against either backend.
+
+    psycopg2 uses pyformat ("%s") parameter markers, so a literal "%" in
+    SQL (e.g. a LIKE pattern) would otherwise be misread as the start of a
+    marker -- escaped to "%%" first. A literal "?" in SQL text is still
+    not supported, since it would be indistinguishable from a placeholder.
+    """
 
     def __init__(self, conn):
         self._conn = conn
 
     def execute(self, sql, params=()):
         cur = self._conn.cursor()
-        cur.execute(sql.replace("?", "%s"), params)
+        cur.execute(sql.replace("%", "%%").replace("?", "%s"), params)
         return cur
 
     def commit(self):
