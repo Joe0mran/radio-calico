@@ -38,8 +38,12 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
-          prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
+          prompt: |
+            First, post a short summary (2-4 sentences) of what this pull request changes.
+            Then run a thorough code review: /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+            Always finish with a visible written reply covering both the summary and the review's outcome -- including "no issues found" -- even when there are no findings. Never end the turn on a tool call alone with no reply.
           claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+          use_sticky_comment: true
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
