@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  backend-tests:
+    name: Backend tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: app
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run pytest
+        working-directory: app
+        run: python -m pytest -v
+
+  postgres-tests:
+    name: Backend tests (pytest, Postgres)
+    runs-on: ubuntu-latest
+    services:
+      # Throwaway Postgres, fixed non-secret test-only credentials -- mirrors
+      # the postgres-test service in docker-compose.yml (used by `make
+      # test-postgres`), kept entirely separate from any real database.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: radiocalico_test
+          POSTGRES_PASSWORD: radiocalico_test
+          POSTGRES_DB: radiocalico_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U radiocalico_test -d radiocalico_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: app
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run pytest against Postgres
+        working-directory: app
+        env:
+          DATABASE_URL: postgresql://radiocalico_test:radiocalico_test@localhost:5432/radiocalico_test
+        run: python -m pytest tests/test_postgres_integration.py -v
+
+  frontend-tests:
+    name: Frontend tests (Jest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: Run Jest
+        working-directory: app
+        run: npx jest
+
+  security-scan:
+    name: Security scan (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: Run npm audit
+        working-directory: app
+        # Fails only on high/critical findings; known moderate findings with
+        # no available fix (see CLAUDE.md) stay visible in the log without
+        # blocking the build.
+        run: npm audit --audit-level=high
+
+  python-security-scan:
+    name: Security scan (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Run pip-audit
+        working-directory: app
+        # Only the dependencies that actually ship to prod (requirements.txt
+        # + requirements-prod.txt). requirements-dev.txt's pytest has a known
+        # finding too, but its only fix is a breaking 8->9 major bump, and
+        # it's dev-only tooling that never reaches production -- not worth
+        # gating the build on.
+        run: pip-audit -r requirements.txt -r requirements-prod.txt
+
+  docker-security-scan:
+    name: Docker image security scan (Trivy)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          # prod is what actually ships -- gate the build on it.
+          - target: prod
+            exit_code: "1"
+          # nginx:1.27-alpine's base OS currently carries dozens of fixable
+          # HIGH/CRITICAL findings unrelated to anything in this repo.
+          # Report them without failing the build until that base image is
+          # deliberately bumped and re-verified as its own change.
+          - target: nginx
+            exit_code: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ${{ matrix.target }} image
+        run: docker build --target ${{ matrix.target }} -t radiocalico-${{ matrix.target }}:ci .
+      - name: Scan ${{ matrix.target }} image with Trivy
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image \
+            --exit-code ${{ matrix.exit_code }} \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            radiocalico-${{ matrix.target }}:ci

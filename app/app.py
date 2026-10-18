@@ -8,16 +8,55 @@ DB_PATH = os.environ.get(
     "DB_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "radiocalico.db")
 )
 
+# Dev/tests always use SQLite. Prod sets DATABASE_URL (see docker-compose.yml)
+# to switch to Postgres instead — nothing else in this module needs to care
+# which one is active, see _PGConnection below.
+DATABASE_URL = os.environ.get("DATABASE_URL")
+USE_POSTGRES = bool(DATABASE_URL)
+
 CLIENT_COOKIE = "rc_client_id"
 CLIENT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2  # 2 years
 
 app = Flask(__name__)
 
 
+class _PGConnection:
+    """Adapts a psycopg2 connection to sqlite3.Connection's surface
+    (.execute() returning a cursor, "?" placeholders) so every query below
+    is written once and runs unchanged against either backend.
+
+    psycopg2 uses pyformat ("%s") parameter markers, so a literal "%" in
+    SQL (e.g. a LIKE pattern) would otherwise be misread as the start of a
+    marker -- escaped to "%%" first. A literal "?" in SQL text is still
+    not supported, since it would be indistinguishable from a placeholder.
+    """
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=()):
+        cur = self._conn.cursor()
+        cur.execute(sql.replace("%", "%%").replace("?", "%s"), params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
+        if USE_POSTGRES:
+            import psycopg2
+            import psycopg2.extras
+
+            raw_conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
+            g.db = _PGConnection(raw_conn)
+        else:
+            g.db = sqlite3.connect(DB_PATH)
+            g.db.row_factory = sqlite3.Row
     return g.db
 
 
@@ -29,6 +68,38 @@ def close_db(exception=None):
 
 
 def init_db():
+    if USE_POSTGRES:
+        import psycopg2
+
+        conn = psycopg2.connect(DATABASE_URL)
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS messages (
+                id SERIAL PRIMARY KEY,
+                body TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ratings (
+                id SERIAL PRIMARY KEY,
+                track_id TEXT NOT NULL,
+                artist TEXT,
+                title TEXT,
+                client_id TEXT NOT NULL,
+                rating TEXT NOT NULL CHECK (rating IN ('up', 'down')),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (track_id, client_id)
+            )
+            """
+        )
+        conn.close()
+        return
+
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     db = sqlite3.connect(DB_PATH)
     db.execute(

@@ -12,16 +12,73 @@ services:
     environment:
       - DB_PATH=/data/radiocalico.db
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-radiocalico}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example); `make prod` generates one automatically if .env is missing}
+      - POSTGRES_DB=${POSTGRES_DB:-radiocalico}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-radiocalico} -d ${POSTGRES_DB:-radiocalico}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   prod:
     build:
       context: .
       target: prod
-    volumes:
-      - ./data:/data
-    ports:
-      - "8000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      - DB_PATH=/data/radiocalico.db
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-radiocalico}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}@postgres:5432/${POSTGRES_DB:-radiocalico}
+
+  nginx:
+    build:
+      context: .
+      target: nginx
+    depends_on:
+      prod:
+        condition: service_healthy
+    ports:
+      - "8000:80"
+
+  # Throwaway Postgres for `make test-postgres` -- fixed, non-secret
+  # credentials and tmpfs storage (never touches disk, wiped on removal),
+  # kept entirely separate from the real `postgres`/`pg_data` above so
+  # running tests can never reach or corrupt real data. Gated behind the
+  # "test" profile so a bare `docker compose up <service>` never starts
+  # these by accident.
+  postgres-test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      - POSTGRES_USER=radiocalico_test
+      - POSTGRES_PASSWORD=radiocalico_test
+      - POSTGRES_DB=radiocalico_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radiocalico_test -d radiocalico_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  test-postgres:
+    build:
+      context: .
+      target: dev
+    profiles: ["test"]
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://radiocalico_test:radiocalico_test@postgres-test:5432/radiocalico_test
+    command: python -m pytest tests/test_postgres_integration.py -v
 
 volumes:
   app_node_modules:
+  pg_data:
