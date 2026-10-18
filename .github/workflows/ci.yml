@@ -120,7 +120,7 @@ jobs:
           # prod is what actually ships -- gate the build on it.
           - target: prod
             exit_code: "1"
-          # nginx:1.27-alpine's base OS currently carries ~43 fixable
+          # nginx:1.27-alpine's base OS currently carries dozens of fixable
           # HIGH/CRITICAL findings unrelated to anything in this repo.
           # Report them without failing the build until that base image is
           # deliberately bumped and re-verified as its own change.
