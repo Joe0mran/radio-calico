@@ -182,8 +182,30 @@ make security   # same as `docker compose run --rm dev npm audit`
 
 This checks `app/package-lock.json`'s npm dependency tree against the npm
 advisory database. It only covers the frontend's npm packages (currently
-just `jest` and its transitive dependencies) — there's no equivalent Python
-dependency scan for `requirements*.txt` yet.
+just `jest` and its transitive dependencies).
+
+### Security scanning (Python and Docker, CI-only)
+
+Two more scans run in `.github/workflows/ci.yml` on every push/PR — neither
+has a Makefile target, since they don't need Docker:
+
+```bash
+cd app
+pip install pip-audit
+pip-audit -r requirements.txt -r requirements-prod.txt   # the deps that ship to prod
+```
+
+```bash
+docker build --target prod -t radiocalico-prod:local .
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed radiocalico-prod:local
+```
+
+The Docker scan also builds and scans `nginx` the same way, but report-only
+— `nginx:1.27-alpine`'s base OS currently carries vulnerabilities unrelated
+to this repo's own code, and fixing those means deliberately bumping that
+base image as its own change. `dev` isn't scanned; it's a developer-only
+image that's never deployed.
 
 ## How it works
 
